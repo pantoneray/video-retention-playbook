@@ -503,6 +503,10 @@ if MODE == "zero_at_0s":
             with open(logf, "a", encoding="utf-8") as f:
                 f.write(f"{{ss}}\\n")
             sys.exit(0)
+    elif "-f" in args and "rawvideo" in args:
+        sys.stdout.buffer.write(b"\\x00" * (180 * 320 * 3))
+        sys.stdout.buffer.flush()
+        sys.exit(0)
     sys.exit(subprocess.call([REAL] + args))
 sys.exit(subprocess.call([REAL] + args))
 """
