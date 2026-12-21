@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "$SCRIPT_DIR"
+
+if [ -x ".venv/bin/python" ]; then
+  exec ".venv/bin/python" scripts/check_env.py "$@"
+elif command -v python3 >/dev/null 2>&1; then
+  exec python3 scripts/check_env.py "$@"
+elif command -v python >/dev/null 2>&1; then
+  exec python scripts/check_env.py "$@"
+else
+  echo "ERROR: Python 3.9+ not found." >&2
+  exit 2
+fi

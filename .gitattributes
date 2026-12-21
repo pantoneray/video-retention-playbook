@@ -1,0 +1,13 @@
+# Enforce deterministic cross-platform line endings
+*.ps1 text eol=crlf
+*.bat text eol=crlf
+*.sh text eol=lf
+check-env text eol=lf
+*.py text eol=lf
+*.md text eol=lf
+*.txt text eol=lf
+*.json text eol=lf
+*.yml text eol=lf
+LICENSE text eol=lf
+.gitignore text eol=lf
+.gitattributes text eol=lf

@@ -1,0 +1,106 @@
+name: Cross-Platform Smoke CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  smoke:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install FFmpeg (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          choco install ffmpeg --no-progress -y
+          $env:PATH = "C:\ProgramData\chocolatey\bin;$env:PATH"
+          ffmpeg -version | Select-Object -First 1
+          ffprobe -version | Select-Object -First 1
+
+      - name: Install FFmpeg (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          if ! command -v ffmpeg >/dev/null 2>&1; then
+            brew install ffmpeg
+          fi
+          ffmpeg -version | head -n 1
+          ffprobe -version | head -n 1
+
+      - name: Install FFmpeg (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg fonts-dejavu-core
+          ffmpeg -version | head -n 1
+          ffprobe -version | head -n 1
+
+      - name: Run Windows install.bat, check-env.ps1, failure propagation & tests
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          cmd /c install.bat
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          powershell -NoProfile -ExecutionPolicy Bypass -File .\check-env.ps1 --json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          # Verify exact exit code 2 propagation on invalid argument
+          powershell -NoProfile -ExecutionPolicy Bypass -File .\check-env.ps1 --definitely-invalid-flag 2>$null
+          if ($LASTEXITCODE -ne 2) {
+            throw "Expected exact exit code 2 for invalid flag, got $LASTEXITCODE"
+          }
+
+          # Verify exact exit code 2 propagation on install_skill bidirectional overlap
+          .\.venv\Scripts\python.exe scripts\install_skill.py --target ".\sub_overlap" 2>$null
+          if ($LASTEXITCODE -ne 2) {
+            throw "Expected exact exit code 2 for overlap refusal, got $LASTEXITCODE"
+          }
+
+          # Verify install.ps1 and install.bat propagate identical exact exit code 2 when Python is missing from PATH
+          $savedPath = $env:PATH
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot\System32\WindowsPowerShell\v1.0"
+          try {
+            powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 2>$null
+            $psCode = $LASTEXITCODE
+            cmd /c install.bat 2>$null
+            $batCode = $LASTEXITCODE
+          } finally {
+            $env:PATH = $savedPath
+          }
+          if ($psCode -ne 2 -or $batCode -ne 2) {
+            throw "Expected exact exit code 2 from install.ps1 ($psCode) and install.bat ($batCode) when Python is missing"
+          }
+
+          # Run full offline smoke test suite (repo context, includes Chinese+space paths & Windows Junction test)
+          .\.venv\Scripts\python.exe tests\test_smoke.py --context repo
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          # Also verify release context (clean copy without .git)
+          $relCopy = Join-Path $env:RUNNER_TEMP "vrp-release-ctx"
+          if (Test-Path $relCopy) { Remove-Item -Recurse -Force $relCopy }
+          robocopy . $relCopy /E /XD .git .venv __pycache__ >$null
+          .\.venv\Scripts\python.exe (Join-Path $relCopy "tests\test_smoke.py") --context release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Run POSIX install.sh, check-env & tests
+        if: runner.os != 'Windows'
+        run: |
+          ./install.sh
+          ./check-env --json
+          .venv/bin/python tests/test_smoke.py --context repo
